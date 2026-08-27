@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Paper-only Kalshi research and portfolio terminal">
+  <title>Northstar — Kalshi Paper Terminal</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true"><span>N</span></div>
+        <div><strong>Northstar</strong><small>Paper terminal</small></div>
+      </div>
+
+      <nav class="nav" aria-label="Primary navigation">
+        <button class="nav-item active" data-route="screener">
+          <span class="nav-icon">⌁</span><span>Opportunity screener</span>
+        </button>
+        <button class="nav-item" data-route="research">
+          <span class="nav-icon">◎</span><span>Research desk</span>
+        </button>
+        <button class="nav-item" data-route="relative">
+          <span class="nav-icon">⇄</span><span>Relative value</span>
+        </button>
+        <button class="nav-item" data-route="portfolio">
+          <span class="nav-icon">◫</span><span>Paper portfolio</span>
+        </button>
+        <button class="nav-item" data-route="alerts">
+          <span class="nav-icon">◌</span><span>Alerts</span><span class="nav-count" id="alert-count">0</span>
+        </button>
+        <button class="nav-item" data-route="calibration">
+          <span class="nav-icon">⌗</span><span>Calibration</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-bottom">
+        <button class="nav-item" data-route="settings">
+          <span class="nav-icon">⚙</span><span>Safeguards</span>
+        </button>
+        <div class="paper-lock">
+          <span class="lock-dot"></span>
+          <div><strong>Paper only</strong><small>No live execution</small></div>
+        </div>
+      </div>
+    </aside>
+
+    <section class="workspace">
+      <header class="topbar">
+        <button class="mobile-menu" id="mobile-menu" aria-label="Toggle navigation">☰</button>
+        <div class="topbar-title">
+          <span class="eyebrow" id="section-eyebrow">DISCOVER</span>
+          <h1 id="section-title">Opportunity screener</h1>
+        </div>
+        <div class="topbar-actions">
+          <div class="feed-status" id="feed-status"><span></span><b>Connecting</b></div>
+          <button class="icon-button" id="refresh-button" aria-label="Refresh market data" title="Refresh market data">↻</button>
+          <button class="avatar" data-route="settings" aria-label="Open safeguards">WP</button>
+        </div>
+      </header>
+
+      <main id="app" tabindex="-1">
+        <div class="loading-page">
+          <div class="loader"></div>
+          <p>Loading the market desk…</p>
+        </div>
+      </main>
+    </section>
+  </div>
+
+  <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
+  <div class="modal-backdrop hidden" id="modal-backdrop" role="presentation">
+    <section class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"></section>
+  </div>
+  <script src="/app.js" defer></script>
+</body>
+</html>
