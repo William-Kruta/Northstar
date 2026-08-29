@@ -22,6 +22,8 @@ def demo_markets() -> list[dict]:
     ) -> dict:
         no_bid = round(max(0.0, 1 - yes_ask), 4)
         no_ask = round(min(1.0, 1 - yes_bid), 4)
+        close_at = now + timedelta(days=days)
+        expected_at = close_at + timedelta(hours=3)
         return {
             "ticker": ticker,
             "event_ticker": event,
@@ -40,8 +42,10 @@ def demo_markets() -> list[dict]:
             "volume_24h": round(volume * 0.08, 2),
             "open_interest": round(volume * 0.32, 2),
             "liquidity": round(volume * 0.12, 2),
-            "close_time": (now + timedelta(days=days)).isoformat(),
-            "expiration_time": (now + timedelta(days=days, hours=3)).isoformat(),
+            "close_time": close_at.isoformat(),
+            "expected_expiration_time": expected_at.isoformat(),
+            "latest_expiration_time": expected_at.isoformat(),
+            "expiration_time": expected_at.isoformat(),
             "updated_time": now.isoformat(),
             "rules_primary": f"This sample market resolves Yes if the event described by “{title}” occurs according to {source}.",
             "rules_secondary": "This is demonstration data. Review the live contract terms before making any decision.",

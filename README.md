@@ -20,10 +20,16 @@ Python 3.11 or newer is required.
 
 ```bash
 uv sync
-uv run python -m kalshi_paper
+./run.sh
 ```
 
 Then open <http://127.0.0.1:8000>.
+
+To use a different interface or port:
+
+```bash
+KALSHI_PAPER_HOST=0.0.0.0 KALSHI_PAPER_PORT=8080 ./run.sh
+```
 
 The first refresh requests public market data from Kalshi. If that request is unavailable, the interface immediately remains usable with clearly labeled demonstration data. Research, alerts, settings, snapshots, and paper transactions persist in `data/kalshi_paper.db`.
 

@@ -91,6 +91,8 @@ def _market_from_api(raw: dict, event: dict) -> dict:
         "open_interest": number(raw.get("open_interest_fp")),
         "liquidity": number(raw.get("liquidity_dollars")),
         "close_time": raw.get("close_time"),
+        "expected_expiration_time": raw.get("expected_expiration_time") or raw.get("occurrence_datetime") or raw.get("close_time"),
+        "latest_expiration_time": raw.get("latest_expiration_time") or raw.get("expiration_time"),
         "expiration_time": raw.get("expiration_time"),
         "updated_time": raw.get("updated_time"),
         "result": (raw.get("result") or raw.get("market_result") or "").lower(),
@@ -113,7 +115,14 @@ def _decorate(market: dict, notes: dict[str, dict], fee: float) -> dict:
     decorated["edge"] = round(estimate - ask - fee, 4) if estimate is not None and ask is not None else None
     decorated["gross_return"] = round((1 - ask) / ask, 4) if ask else None
     decorated["days_to_close"] = _days_to(market.get("close_time"))
-    decorated["days_to_expiration"] = _days_to(market.get("expiration_time"))
+    expected_resolution = (
+        market.get("expected_expiration_time")
+        or market.get("close_time")
+        or market.get("latest_expiration_time")
+        or market.get("expiration_time")
+    )
+    decorated["filter_expiration_time"] = expected_resolution
+    decorated["days_to_expiration"] = _days_to(expected_resolution)
     return decorated
 
 
@@ -131,10 +140,14 @@ class MarketService:
     def __init__(self) -> None:
         self.base_url = os.getenv("KALSHI_API_BASE", "https://api.elections.kalshi.com/trade-api/v2")
         self.cache_seconds = int(os.getenv("KALSHI_CACHE_SECONDS", "45"))
+        self.max_pages = int(os.getenv("KALSHI_MAX_PAGES", "25"))
+        self.max_markets = int(os.getenv("KALSHI_MAX_MARKETS", "5000"))
+        self.near_term_days = int(os.getenv("KALSHI_NEAR_TERM_DAYS", "365"))
         self._markets: list[dict] = []
         self._cached_at: datetime | None = None
         self._source = "loading"
         self._error: str | None = None
+        self._feed_details: dict[str, Any] = {}
         self._lock = asyncio.Lock()
 
     async def get_markets(self, force: bool = False) -> tuple[list[dict], dict]:
@@ -147,29 +160,45 @@ class MarketService:
             if not force and self._markets and self._cached_at and (now - self._cached_at).total_seconds() < self.cache_seconds:
                 return self._with_notes(self._markets), self.status()
             try:
-                async with httpx.AsyncClient(timeout=18.0, follow_redirects=True) as client:
-                    response = await client.get(
-                        f"{self.base_url}/events",
-                        params={"limit": 100, "status": "open", "with_nested_markets": "true"},
+                timeout = httpx.Timeout(18.0, connect=8.0)
+                async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
+                    events, event_pages, events_truncated = await self._fetch_paginated(
+                        client,
+                        "/events",
+                        "events",
+                        {"status": "open"},
+                        page_size=200,
                     )
-                    response.raise_for_status()
-                    events = response.json().get("events", [])
+                    raw_markets, market_pages, markets_truncated = await self._fetch_paginated(
+                        client,
+                        "/markets",
+                        "markets",
+                        {"status": "open", "mve_filter": "exclude"},
+                        page_size=1000,
+                    )
+                event_map = {event.get("event_ticker"): event for event in events}
                 markets = [
-                    _market_from_api(raw, event)
-                    for event in events
-                    for raw in event.get("markets", [])
+                    _market_from_api(raw, event_map.get(raw.get("event_ticker"), {}))
+                    for raw in raw_markets
                     if raw.get("status") in {"active", "open"}
                 ]
                 if not markets:
                     raise RuntimeError("Kalshi returned no active markets")
-                markets.sort(key=lambda item: (item["volume_24h"], item["volume"]), reverse=True)
-                self._markets = markets[:1000]
+                self._markets = self._prioritize_markets(markets)
                 self._source = "live"
                 self._error = None
+                self._feed_details = {
+                    "event_pages": event_pages,
+                    "market_pages": market_pages,
+                    "events_truncated": events_truncated,
+                    "markets_truncated": markets_truncated,
+                    "markets_received": len(raw_markets),
+                }
             except Exception as exc:  # An offline terminal should still be fully usable.
                 self._markets = [_normalize_demo(item) for item in demo_markets()]
                 self._source = "demo"
                 self._error = str(exc)
+                self._feed_details = {}
             self._cached_at = datetime.now(timezone.utc)
             self._snapshot(self._markets)
             self._sync_working_orders(self._markets)
@@ -183,7 +212,90 @@ class MarketService:
             "updated_at": self._cached_at.isoformat() if self._cached_at else None,
             "market_count": len(self._markets),
             "paper_only": True,
+            **self._feed_details,
         }
+
+    async def _fetch_paginated(
+        self,
+        client: httpx.AsyncClient,
+        path: str,
+        result_key: str,
+        params: dict[str, Any],
+        *,
+        page_size: int,
+    ) -> tuple[list[dict], int, bool]:
+        items: list[dict] = []
+        cursor: str | None = None
+        pages = 0
+        for _ in range(self.max_pages):
+            query = {**params, "limit": page_size}
+            if cursor:
+                query["cursor"] = cursor
+            payload = await self._request_json(client, f"{self.base_url}{path}", query)
+            items.extend(payload.get(result_key, []))
+            pages += 1
+            next_cursor = payload.get("cursor") or None
+            if not next_cursor:
+                return items, pages, False
+            if next_cursor == cursor:
+                raise RuntimeError(f"Kalshi returned a repeated pagination cursor for {path}")
+            cursor = next_cursor
+            await asyncio.sleep(0.08)
+        return items, pages, cursor is not None
+
+    async def _request_json(
+        self,
+        client: httpx.AsyncClient,
+        url: str,
+        params: dict[str, Any],
+    ) -> dict:
+        for attempt in range(6):
+            response = await client.get(url, params=params)
+            if response.status_code != 429:
+                response.raise_for_status()
+                return response.json()
+            if attempt == 5:
+                response.raise_for_status()
+            await asyncio.sleep(min(4.0, 0.4 * (2 ** attempt)))
+        raise RuntimeError("Kalshi request retry loop ended unexpectedly")
+
+    def _prioritize_markets(self, markets: list[dict]) -> list[dict]:
+        """Retain every useful near-term market, then fill remaining capacity by activity."""
+        now = datetime.now(timezone.utc)
+        horizon_seconds = self.near_term_days * 86400
+        near_term: list[dict] = []
+        longer_term: list[dict] = []
+        seen: set[str] = set()
+        for market in markets:
+            ticker = market.get("ticker")
+            if not ticker or ticker in seen:
+                continue
+            seen.add(ticker)
+            resolution = (
+                market.get("expected_expiration_time")
+                or market.get("close_time")
+                or market.get("latest_expiration_time")
+                or market.get("expiration_time")
+            )
+            seconds_to_resolution: float | None = None
+            if resolution:
+                try:
+                    target = datetime.fromisoformat(resolution.replace("Z", "+00:00"))
+                    seconds_to_resolution = (target - now).total_seconds()
+                except ValueError:
+                    pass
+            if seconds_to_resolution is not None and seconds_to_resolution <= horizon_seconds:
+                near_term.append(market)
+            else:
+                longer_term.append(market)
+
+        activity_key = lambda item: (item.get("volume_24h", 0), item.get("volume", 0))
+        near_term.sort(key=activity_key, reverse=True)
+        longer_term.sort(key=activity_key, reverse=True)
+        if len(near_term) >= self.max_markets:
+            return near_term[: self.max_markets]
+        remaining = self.max_markets - len(near_term)
+        return near_term + longer_term[:remaining]
 
     async def get_market(self, ticker: str) -> dict | None:
         markets, _ = await self.get_markets()

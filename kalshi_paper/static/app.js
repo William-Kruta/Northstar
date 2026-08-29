@@ -180,7 +180,7 @@ function renderScreener() {
         <div class="field"><label>Max spread</label><select class="select" id="filter-spread">
           ${option(.1, "10¢", state.filters.maxSpread)}${option(.05, "5¢", state.filters.maxSpread)}${option(.03, "3¢", state.filters.maxSpread)}${option(.02, "2¢", state.filters.maxSpread)}${option(.01, "1¢", state.filters.maxSpread)}
         </select></div>
-        <div class="field"><label>Expires within · days</label><input class="input" id="filter-expiration" type="number" min="1" max="3650" step="1" placeholder="Any time" value="${state.filters.maxExpirationDays ?? ""}"></div>
+        <div class="field"><label>Resolves within · days</label><input class="input" id="filter-expiration" type="number" min="1" max="3650" step="1" placeholder="Any time" value="${state.filters.maxExpirationDays ?? ""}"></div>
         <div class="field"><label>Category</label><select class="select" id="filter-category">
           <option value="all">All categories</option>${categories.map((category) => `<option value="${escapeAttr(category)}" ${category === state.filters.category ? "selected" : ""}>${escapeHtml(category)}</option>`).join("")}
         </select></div>
@@ -233,7 +233,7 @@ function filteredMarkets() {
 function marketTable(markets) {
   if (!markets.length) return emptyState("⌕", "No markets match", "Try widening the probability, spread, or volume filters.");
   return `<div class="table-wrap"><table class="data-table">
-    <thead><tr><th>Market</th><th>Implied</th><th>YES ask</th><th>Spread</th><th>Your estimate</th><th>Net edge</th><th>Volume</th><th>Expires</th><th>Risk</th></tr></thead>
+    <thead><tr><th>Market</th><th>Implied</th><th>YES ask</th><th>Spread</th><th>Your estimate</th><th>Net edge</th><th>Volume</th><th>Resolves</th><th>Risk</th></tr></thead>
     <tbody>${markets.slice(0, 250).map((market) => `
       <tr data-ticker="${escapeAttr(market.ticker)}">
         <td><div class="market-cell"><i class="category-mark" style="background:${categoryColor(market.category)}"></i><div><span class="market-title">${escapeHtml(market.title)}</span><span class="market-meta"><b>${escapeHtml(market.category)}</b><span>·</span><span class="mono">${escapeHtml(market.ticker)}</span></span></div></div></td>
@@ -243,7 +243,7 @@ function marketTable(markets) {
         <td>${market.user_probability == null ? `<span class="subtle">Not set</span>` : `<span class="price">${pct(market.user_probability)}</span>`}</td>
         <td>${market.edge == null ? "—" : `<span class="price ${market.edge > 0 ? "positive" : "negative"}">${signedCents(market.edge)}</span>`}</td>
         <td class="mono">${compact(market.volume)}</td>
-        <td title="${escapeAttr(formatDate(market.expiration_time))}">${market.days_to_expiration == null ? "—" : formatDuration(market.days_to_expiration)}</td>
+        <td title="${escapeAttr(formatDate(market.filter_expiration_time))}">${market.days_to_expiration == null ? "—" : formatDuration(market.days_to_expiration)}</td>
         <td><span class="pill ${market.settlement_risk === "low" ? "good" : market.settlement_risk === "high" ? "bad" : "warn"}">${market.settlement_risk}</span></td>
       </tr>`).join("")}</tbody>
     </table></div><div class="table-footer">Showing ${Math.min(250, markets.length)} of ${markets.length} matching markets · Click any row to open the research desk</div>`;
